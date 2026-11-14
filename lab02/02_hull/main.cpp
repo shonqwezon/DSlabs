@@ -1,4 +1,3 @@
-
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -8,104 +7,192 @@
 
 using namespace std;
 
-struct Point {
+struct Point
+{
     double x, y;
 };
 
-// Both chains are stored from left to right.
-struct Hull {
-    vector<Point> lower;
-    vector<Point> upper;
-};
-
-bool compare(Point a, Point b) {
-    if (a.x != b.x) return a.x < b.x;
+bool compare(const Point &a, const Point &b)
+{
+    if (a.x != b.x)
+        return a.x < b.x;
     return a.y < b.y;
 }
 
-double cross(Point a, Point b, Point c) {
-    return (b.x - a.x) * (c.y - a.y)
-         - (b.y - a.y) * (c.x - a.x);
+double cross(const Point &a, const Point &b, const Point &c)
+{
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 }
 
-void add_point(vector<Point> &chain, Point p, bool lower) {
-    while (chain.size() >= 2) {
-        int n = chain.size();
-        double turn = cross(chain[n - 2], chain[n - 1], p);
-        if (lower && turn > 0) break;
-        if (!lower && turn < 0) break;
-        chain.pop_back();
-    }
-    chain.push_back(p);
+double dist2(const Point &a, const Point &b)
+{
+    return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
 }
 
-// Removing the inner vertices exposes the common supporting segment.
-void merge_chain(vector<Point> &left, const vector<Point> &right,
-                 bool lower) {
-    for (Point p : right) {
-        add_point(left, p, lower);
+typedef vector<Point> Hull;
+
+int nxt(int i, int n)
+{
+    return i + 1 == n ? 0 : i + 1;
+}
+int prv(int i, int n)
+{
+    return i == 0 ? n - 1 : i - 1;
+}
+
+Hull merge_hulls(const Hull &A, const Hull &B)
+{
+    int na = A.size(), nb = B.size();
+
+    int a0 = 0, b0 = 0;
+    for (int i = 1; i < na; i++)
+        if (compare(A[a0], A[i]))
+            a0 = i;
+    for (int i = 1; i < nb; i++)
+        if (compare(B[i], B[b0]))
+            b0 = i;
+
+    // Up upper line
+    int a = a0, b = b0;
+    bool changed = true;
+    while (changed)
+    {
+        changed = false;
+
+        // Move a to left
+        while (true)
+        {
+            int c = nxt(a, na);
+            double t = cross(A[a], B[b], A[c]);
+            if (t > 0 || (t == 0 && dist2(B[b], A[c]) > dist2(B[b], A[a])))
+            {
+                a = c;
+                changed = true;
+            }
+            else
+                break;
+        }
+
+        // Move b to right
+        while (true)
+        {
+            int c = prv(b, nb);
+            double t = cross(A[a], B[b], B[c]);
+            if (t > 0 || (t == 0 && dist2(A[a], B[c]) > dist2(A[a], B[b])))
+            {
+                b = c;
+                changed = true;
+            }
+            else
+                break;
+        }
     }
+    int a_top = a, b_top = b;
+
+    // Down lower line
+    a = a0;
+    b = b0;
+    changed = true;
+    while (changed)
+    {
+        changed = false;
+
+        while (true)
+        {
+            int c = prv(a, na);
+            double t = cross(A[a], B[b], A[c]);
+            if (t < 0 || (t == 0 && dist2(B[b], A[c]) > dist2(B[b], A[a])))
+            {
+                a = c;
+                changed = true;
+            }
+            else
+                break;
+        }
+
+        while (true)
+        {
+            int c = nxt(b, nb);
+            double t = cross(A[a], B[b], B[c]);
+            if (t < 0 || (t == 0 && dist2(A[a], B[c]) > dist2(A[a], B[b])))
+            {
+                b = c;
+                changed = true;
+            }
+            else
+                break;
+        }
+    }
+    int a_bot = a, b_bot = b;
+
+    Hull result;
+    result.reserve(na + nb);
+    for (int i = b_bot;; i = nxt(i, nb))
+    {
+        result.push_back(B[i]);
+        if (i == b_top)
+            break;
+    }
+    for (int i = a_top;; i = nxt(i, na))
+    {
+        result.push_back(A[i]);
+        if (i == a_bot)
+            break;
+    }
+    return result;
 }
 
 Hull solve(const vector<Point> &points, int begin, int end,
-           bool parallel, int depth) {
-    Hull result;
+           bool parallel, int depth)
+{
+    int count = end - begin;
 
-    if (end - begin <= 32) {
-        for (int i = begin; i < end; i++) {
-            add_point(result.lower, points[i], true);
-            add_point(result.upper, points[i], false);
-        }
-        return result;
-    }
+    if (count == 1)
+        return Hull{points[begin]};
+    if (count == 2)
+        return Hull{points[begin], points[begin + 1]};
 
-    int middle = begin + (end - begin) / 2;
+    int middle = begin + count / 2;
     Hull left, right;
 
-    if (parallel && depth > 0 && end - begin >= 10000) {
-        #pragma omp task shared(left, points) firstprivate(begin, middle, depth)
+    if (parallel && depth > 0 && count >= 10000)
+    {
+#pragma omp task shared(left, points) firstprivate(begin, middle, depth)
         {
             left = solve(points, begin, middle, true, depth - 1);
         }
-
-        #pragma omp task shared(right, points) firstprivate(middle, end, depth)
+#pragma omp task shared(right, points) firstprivate(middle, end, depth)
         {
             right = solve(points, middle, end, true, depth - 1);
         }
-
-        #pragma omp taskwait
-    } else {
+#pragma omp taskwait
+    }
+    else
+    {
         left = solve(points, begin, middle, false, 0);
         right = solve(points, middle, end, false, 0);
     }
 
-    merge_chain(left.lower, right.lower, true);
-    merge_chain(left.upper, right.upper, false);
-    return left;
+    return merge_hulls(left, right);
 }
 
-int main(int argc, char **argv) {
-    if (argc != 3) {
-        fprintf(stderr, "Usage: %s seq|omp THREADS < points.txt > hull.txt\n", argv[0]);
-        return 1;
-    }
-
+int main(int argc, char **argv)
+{
     bool parallel = strcmp(argv[1], "omp") == 0;
     int threads = atoi(argv[2]);
-    if ((!parallel && strcmp(argv[1], "seq") != 0) || threads <= 0) {
-        fprintf(stderr, "Invalid mode or thread count\n");
-        return 1;
-    }
 
     int n;
-    if (scanf("%d", &n) != 1 || n <= 0 || n > 100000000) {
+    if (scanf("%d", &n) != 1 || n <= 0 || n > 100000000)
+    {
         fprintf(stderr, "N must be between 1 and 100000000\n");
         return 1;
     }
 
     vector<Point> points(n);
-    for (int i = 0; i < n; i++) {
-        if (scanf("%lf %lf", &points[i].x, &points[i].y) != 2) {
+    for (int i = 0; i < n; i++)
+    {
+        if (scanf("%lf %lf", &points[i].x, &points[i].y) != 2)
+        {
             fprintf(stderr, "Invalid point\n");
             return 1;
         }
@@ -118,40 +205,35 @@ int main(int argc, char **argv) {
 
     sort(points.begin(), points.end(), compare);
 
-    if (parallel) {
-        #pragma omp parallel num_threads(threads)
+    if (parallel)
+    {
+#pragma omp parallel num_threads(threads)
         {
-            #pragma omp single
+#pragma omp single
             {
                 actual_threads = omp_get_num_threads();
                 int depth = 0;
                 long long tasks = 1;
-                while (tasks < 4LL * actual_threads) {
+                while (tasks < 4LL * actual_threads)
+                {
                     tasks *= 2;
                     depth++;
                 }
                 hull = solve(points, 0, n, true, depth);
             }
         }
-    } else {
-        hull = solve(points, 0, n, false, 0);
     }
-
-    vector<Point> boundary = hull.lower;
-    int upper_size = hull.upper.size();
-    for (int i = upper_size - 2; i > 0; i--) {
-        boundary.push_back(hull.upper[i]);
+    else
+    {
+        hull = solve(points, 0, n, false, 0);
     }
 
     double seconds = omp_get_wtime() - start;
 
-    printf("%d\n", (int) boundary.size());
-    for (Point p : boundary) {
+    printf("%d\n", (int)hull.size());
+    for (const Point &p : hull)
         printf("%.17g %.17g\n", p.x, p.y);
-    }
 
-    // Measurements go to stderr, leaving stdout in the required format.
-    fprintf(stderr, "%s,%d,%d,%.9f\n",
-            argv[1], n, actual_threads, seconds);
+    fprintf(stderr, "%s,%d,%d,%.9f\n", argv[1], n, actual_threads, seconds);
     return 0;
 }

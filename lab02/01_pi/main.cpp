@@ -7,25 +7,10 @@
 using namespace std;
 
 int main(int argc, char **argv) {
-    if (argc != 5) {
-        printf("Usage: %s seq|omp N THREADS SEED\n", argv[0]);
-        return 1;
-    }
-
     char *mode = argv[1];
     long long n = atoll(argv[2]);
     int threads = atoi(argv[3]);
     int seed = atoi(argv[4]);
-
-    if (strcmp(mode, "seq") != 0 && strcmp(mode, "omp") != 0) {
-        printf("Mode must be seq or omp\n");
-        return 1;
-    }
-
-    if (n <= 0 || threads <= 0 || seed < 0) {
-        printf("N and THREADS must be positive, SEED must be nonnegative\n");
-        return 1;
-    }
 
     long long hits = 0;
     int actual_threads = 1;
